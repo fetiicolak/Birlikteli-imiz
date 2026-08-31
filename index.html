@@ -293,10 +293,7 @@
       overflow: visible;
     }
 
-    .special-bar .sketch-box .box-text {
-      position: relative;
-      z-index: 1;
-    }
+
 
     /* ──────────────────────────────────────────────
        REDUCED MOTION
@@ -518,44 +515,44 @@ function ayDonumuMesaj(ayNo, days) {
 }
 
 // ── En yakın özel günü bul (ay dönümleri dahil)
-function nearestSpecial() {
+// Çakışan özel günleri tutar, sırayla göstermek için
+let _aktifMesajlar = [];
+let _mesajIndex    = 0;
+
+function tumAktifOzelGunler() {
   const now       = new Date();
   const baslangic = new Date(BASLANGIC_TARIHI);
-  let nearest     = null;
-  let minDays     = Infinity;
+  const liste     = [];
 
-  // 1. OZEL_GUNLER listesi
+  // 1. OZEL_GUNLER listesi — hepsini topla, sadece en yakını değil
   OZEL_GUNLER.forEach(og => {
     let target = new Date(now.getFullYear(), og.ay - 1, og.gun);
     if (gunFarki(target) < 0) target.setFullYear(target.getFullYear() + 1);
     const days = gunFarki(target);
-    if (days <= UYARI_ESIGI_GUN && days < minDays) {
-      minDays = days;
-      nearest = { mesaj: mesajUret(og, days), days };
+    if (days >= 0 && days <= UYARI_ESIGI_GUN) {
+      liste.push({ mesaj: mesajUret(og, days), days });
     }
   });
 
-  // 2. Ay dönümleri — her ayın başlangıç günü
+  // 2. Ay dönümleri
   if (AY_DONUMU_AKTIF) {
     const gunNo = baslangic.getDate();
     for (let delta = 0; delta <= 1; delta++) {
       const hedefAy = new Date(now.getFullYear(), now.getMonth() + delta, gunNo);
       if (hedefAy <= baslangic) continue;
-      // Yıl dönümü gününü atla (zaten listede)
       if (hedefAy.getMonth() === baslangic.getMonth() &&
           hedefAy.getDate()  === baslangic.getDate()) continue;
       const days = gunFarki(hedefAy);
-      if (days < 0) continue;
-      if (days <= UYARI_ESIGI_GUN && days < minDays) {
-        const ayNo = (hedefAy.getFullYear() - baslangic.getFullYear()) * 12
-                   + (hedefAy.getMonth()    - baslangic.getMonth());
-        minDays = days;
-        nearest = { mesaj: ayDonumuMesaj(ayNo, days), days };
-      }
+      if (days < 0 || days > UYARI_ESIGI_GUN) continue;
+      const ayNo = (hedefAy.getFullYear() - baslangic.getFullYear()) * 12
+                 + (hedefAy.getMonth()    - baslangic.getMonth());
+      liste.push({ mesaj: ayDonumuMesaj(ayNo, days), days });
     }
   }
 
-  return nearest;
+  // Yakın olana göre sırala
+  liste.sort((a, b) => a.days - b.days);
+  return liste;
 }
 
 // ── Tick
@@ -567,19 +564,35 @@ function tick() {
   document.getElementById("daysNum").textContent = diff.toplamGun.toLocaleString("tr-TR");
   buildLiveRow(diff);
 
-  // Özel gün / ay dönümü
-  const sp  = nearestSpecial();
+  // Aktif mesaj listesini güncelle
+  _aktifMesajlar = tumAktifOzelGunler();
   const bar = document.getElementById("specialBar");
-  if (sp) {
-    document.getElementById("specialText").textContent = sp.mesaj;
+  if (_aktifMesajlar.length > 0) {
+    // Geçerli index'in sınır içinde olduğundan emin ol
+    if (_mesajIndex >= _aktifMesajlar.length) _mesajIndex = 0;
+    document.getElementById("specialText").textContent = _aktifMesajlar[_mesajIndex].mesaj;
     bar.classList.add("visible");
   } else {
     bar.classList.remove("visible");
   }
 }
 
+// ── Mesajları sırayla değiştir (5 saniyede bir)
+setInterval(() => {
+  if (_aktifMesajlar.length > 1) {
+    _mesajIndex = (_mesajIndex + 1) % _aktifMesajlar.length;
+    const el = document.getElementById("specialText");
+    // Geçiş animasyonu
+    el.style.opacity = "0";
+    setTimeout(() => {
+      el.textContent = _aktifMesajlar[_mesajIndex].mesaj;
+      el.style.opacity = "1";
+    }, 300);
+  }
+}, 5000);
+
 // ── Başlat
-setBg();   // async — photos.json'u okur, arka planı ayarlar
+setBg();
 tick();
 setInterval(tick, 1000);
 
